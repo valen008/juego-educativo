@@ -1,0 +1,930 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>RAM Commander: Tanenbaum Arcade</title>
+    <style>
+        :root {
+            --bg-color: #0d1117;
+            --panel-bg: #161b22;
+            --ram-empty: #21262d;
+            --accent-green: #2ea043;
+            --accent-red: #da3633;
+            --accent-blue: #58a6ff;
+            --accent-yellow: #d29922;
+            --accent-purple: #a371f7;
+            --text-color: #c9d1d9;
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+            font-family: 'Courier New', monospace;
+        }
+
+        body {
+            background-color: var(--bg-color);
+            color: var(--text-color);
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            padding: 20px;
+        }
+
+        #game-container {
+            width: 100%;
+            max-width: 820px;
+            background: var(--panel-bg);
+            border: 2px solid #30363d;
+            border-radius: 8px;
+            padding: 25px;
+            box-shadow: 0 0 30px rgba(0, 0, 0, 0.85);
+            position: relative;
+            overflow: hidden;
+        }
+
+        /* MANEJO DE PANTALLAS */
+        .screen {
+            display: none;
+            flex-direction: column;
+            align-items: center;
+            text-align: center;
+        }
+
+        .screen.active {
+            display: flex;
+        }
+
+        /* BOTONES GENERALES */
+        .btn {
+            background: #21262d;
+            color: var(--accent-blue);
+            border: 2px solid var(--accent-blue);
+            padding: 12px 24px;
+            font-size: 1rem;
+            font-weight: bold;
+            border-radius: 6px;
+            cursor: pointer;
+            transition: all 0.15s ease;
+            margin-top: 15px;
+            user-select: none;
+        }
+
+        .btn:hover {
+            background: var(--accent-blue);
+            color: #000;
+            box-shadow: 0 0 12px var(--accent-blue);
+        }
+
+        .btn:active {
+            transform: scale(0.96);
+        }
+
+        /* HUD */
+        #hud {
+            display: flex;
+            justify-content: space-between;
+            width: 100%;
+            border-bottom: 2px solid #30363d;
+            padding-bottom: 12px;
+            margin-bottom: 20px;
+            font-weight: bold;
+            font-size: 1.1rem;
+        }
+
+        /* ÁREA DE JUEGO DINÁMICO */
+        #stage-card {
+            width: 100%;
+            background: #0d1117;
+            border: 1px solid #30363d;
+            border-radius: 6px;
+            padding: 20px;
+            margin-bottom: 15px;
+        }
+
+        #stage-desc {
+            margin: 10px 0 20px 0;
+            color: #8b949e;
+            font-size: 0.95rem;
+            min-height: 42px;
+        }
+
+        #dynamic-content {
+            min-height: 250px;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            width: 100%;
+            position: relative;
+        }
+
+        /* FEEDBACK MENSAJES */
+        #feedback {
+            display: none;
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            padding: 18px 30px;
+            border-radius: 8px;
+            font-weight: bold;
+            font-size: 1.3rem;
+            z-index: 100;
+            box-shadow: 0 0 25px rgba(0,0,0,0.95);
+            text-align: center;
+        }
+
+        .fb-success { background: var(--accent-green); color: #fff; border: 2px solid #fff; }
+        .fb-error { background: var(--accent-red); color: #fff; border: 2px solid #fff; }
+
+        /* ESTILOS REUTILIZABLES */
+        .ram-block {
+            background: var(--ram-empty);
+            border: 1px solid #30363d;
+            border-radius: 4px;
+            color: white;
+            user-select: none;
+        }
+
+        .bad-process {
+            background: var(--accent-red);
+            color: white;
+            font-weight: bold;
+        }
+
+        .opt-fit {
+            cursor: pointer;
+            transition: transform 0.1s;
+        }
+
+        .opt-fit:hover {
+            border-color: var(--accent-yellow);
+            transform: scale(1.05);
+        }
+
+        /* ANIMACIONES Y EFECTOS */
+        .shake {
+            animation: shake 0.3s linear;
+        }
+
+        @keyframes shake {
+            0%, 100% { transform: translateX(0); }
+            20%, 60% { transform: translateX(-8px); }
+            40%, 80% { transform: translateX(8px); }
+        }
+
+        .bitmap-cell {
+            width: 45px;
+            height: 45px;
+            background: var(--ram-empty);
+            border: 1px solid #30363d;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            font-weight: bold;
+            border-radius: 4px;
+            font-size: 1.1rem;
+            transition: all 0.1s;
+        }
+
+        .bitmap-cell.active { background: var(--accent-green); color: black; border-color: #fff; }
+        .bitmap-cell.occupied { background: var(--accent-red); cursor: not-allowed; opacity: 0.7; }
+    </style>
+</head>
+<body>
+
+<div id="game-container">
+    <div id="feedback"></div>
+
+    <!-- PANTALLA INICIAL -->
+    <div id="screen-start" class="screen active">
+        <h1 style="color: var(--accent-blue); margin-bottom: 15px; font-size: 2.2rem;">💾 RAM COMMANDER</h1>
+        <p style="margin-bottom: 10px; color: var(--accent-yellow);">Gestión de Memoria Principal (Capítulo 3 - Tanenbaum)</p>
+        <p style="color: #8b949e; font-size: 0.9rem; max-width: 520px; margin-bottom: 25px; line-height: 1.4;">
+            Superá los 15 desafíos arcade: reflejos, tiempo de respuesta, traducción de direcciones y control de procesos sin colapsar el Kernel.
+        </p>
+        <button class="btn" onclick="game.start()">INICIAR SISTEMA OPERATIVO</button>
+    </div>
+
+    <!-- PANTALLA DE JUEGO -->
+    <div id="screen-game" class="screen">
+        <div id="hud">
+            <div>NIVEL: <span id="hud-stage" style="color: var(--accent-yellow);">1</span>/15</div>
+            <div>PUNTOS: <span id="hud-score" style="color: var(--accent-green);">0</span></div>
+            <div>VIDAS: <span id="hud-lives">❤️❤️❤️</span></div>
+        </div>
+
+        <div id="stage-card">
+            <h2 id="stage-title" style="color: var(--accent-blue);">Título del Nivel</h2>
+            <p id="stage-desc">Descripción detallada de las acciones que debe tomar el usuario...</p>
+            <div id="dynamic-content"></div>
+        </div>
+    </div>
+
+    <!-- PANTALLA FINAL -->
+    <div id="screen-end" class="screen">
+        <h1 id="end-title" style="color: var(--accent-red); margin-bottom: 15px;">GAME OVER</h1>
+        <p id="end-msg" style="margin-bottom: 15px;">Mensaje de estado del sistema...</p>
+        <h2 style="margin-bottom: 20px;">PUNTAJE FINAL: <span id="end-score" style="color: var(--accent-green);">0</span></h2>
+        <button class="btn" onclick="game.start()">REINTENTAR</button>
+    </div>
+</div>
+
+<script>
+class Game {
+    constructor() {
+        this.lives = 3;
+        this.score = 0;
+        this.currentStage = 0;
+        this.activeInterval = null;
+        
+        this.stages = [
+            { title: "1. Monoprogramación", desc: "SISTEMA MONOTAREA: Un proceso se está ejecutando. Esperá a que termine (100%) antes de tocar 'Cargar B'. Si te apurás, chocan en memoria.", type: "monoprogramming" },
+            { title: "2. Multiprogramación", desc: "Mantené la CPU activa dando clics sobre los slots cuando su nivel de energía empiece a bajar. ¡Que ninguno llegue a 0!", type: "multiprogramming" },
+            { title: "3. Particiones Fijas", desc: "Un proceso de 12KB está descendiendo. Hacé clic en la partición adecuada para atajarlo sin fragmentación excesiva ni overflow.", type: "fixed_partitions" },
+            { title: "4. Desbloqueo de E/S", desc: "Los procesos bloqueados rebotan en pantalla. Atrapalos haciendo clic sobre ellos antes de que venza el tiempo.", type: "io_unlock" },
+            { title: "5. Reubicación Dinámica", desc: "El registro base oscila a gran velocidad. Presioná 'CALCULAR' cuando la dirección física calculada (Base + Offset 0x04) caiga justo dentro del marco verde.", type: "relocation" },
+            { title: "6. Protección PSW (Switch de Modo)", desc: "Flujo de procesos en tiempo real: Cambiá el switch a 'MODO KERNEL' para interceptar el MALWARE rojo, o déjalo en 'MODO USUARIO' cuando pase el proceso legítimo azul.", type: "protection" },
+            
+            // NIVEL 7 RESTAURADO A SU VERSIÓN ORIGINAL
+            { title: "7. Swapping", desc: "Arrastrá el proceso INACTIVO (gris) hacia la caja de DISCO (SWAP) para liberar la RAM saturada.", type: "swapping" },
+            
+            { title: "8. Compactación Activa", desc: "Presioná repetidamente y rápido el botón 'EMPUJAR BLOQUES' para mover todos los fragmentos dispersos hacia la izquierda antes de que se acabe el tiempo.", type: "compaction" },
+            { title: "9. Mapas de Bits Dinámicos", desc: "Los bits de memoria están cambiando constantemente de estado. ¡Sé rápido y hace clic en 3 celdas '0' consecutivas antes de que se reasignen!", type: "bitmap" },
+            { title: "10. Listas Enlazadas (Cadena de Punteros)", desc: "¡Reconstruí la cadena antes del timeout! Hacé clic en la secuencia correcta de punteros: [HEAD] ➔ [HUECO 1] ➔ [HUECO 2] ➔ [TAIL].", type: "linked_list" },
+            { title: "11. First Fit (Cinta Transportadora)", desc: "Un proceso de 10KB avanza sobre una cinta. Presioná 'ASIGNAR' exactamente cuando esté sobre el PRIMER HUECO libre donde quepa (12KB).", type: "first_fit" },
+            { title: "12. Next Fit", desc: "La última asignación fue en el Hueco 1 (📍). Elegí el primer hueco válido a partir de esa posición.", type: "next_fit" },
+            { title: "13. Best Fit", desc: "Proceso: 10KB. Elegí BEST FIT: el hueco más ajustado que deje el menor espacio desperdiciado.", type: "best_fit" },
+            { title: "14. Worst Fit", desc: "Proceso: 6KB. Elegí WORST FIT: el hueco MÁS GRANDE para dejar un sobrante amplio y aprovechable.", type: "worst_fit" },
+            { title: "15. Quick Fit (Ritmo)", desc: "¡Proceso de 16KB ingresando! Presioná la tecla '3' de tu teclado para enviarlo a la cola de 16KB.", type: "quick_fit" }
+        ];
+    }
+
+    start() {
+        this.lives = 3;
+        this.score = 0;
+        this.currentStage = 0;
+        this.showScreen('screen-game');
+        this.updateHUD();
+        this.loadStage();
+    }
+
+    clearIntervals() {
+        if (this.activeInterval) {
+            clearInterval(this.activeInterval);
+            this.activeInterval = null;
+        }
+    }
+
+    showScreen(id) {
+        document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
+        document.getElementById(id).classList.add('active');
+    }
+
+    updateHUD() {
+        document.getElementById('hud-stage').innerText = this.currentStage + 1;
+        document.getElementById('hud-score').innerText = this.score;
+        document.getElementById('hud-lives').innerText = "❤️".repeat(this.lives);
+    }
+
+    showFeedback(text, isSuccess) {
+        const fb = document.getElementById('feedback');
+        fb.innerText = text;
+        fb.className = isSuccess ? 'fb-success' : 'fb-error';
+        fb.style.display = 'block';
+        setTimeout(() => fb.style.display = 'none', 1500);
+    }
+
+    failStage(reason) {
+        this.clearIntervals();
+        this.lives--;
+        const container = document.getElementById('game-container');
+        container.classList.add('shake');
+        setTimeout(() => container.classList.remove('shake'), 300);
+
+        this.showFeedback(reason || "¡ERROR DE KERNEL!", false);
+        this.updateHUD();
+
+        if (this.lives <= 0) {
+            setTimeout(() => this.gameOver(), 1200);
+        } else {
+            setTimeout(() => this.loadStage(), 1500);
+        }
+    }
+
+    passStage(points = 100) {
+        this.clearIntervals();
+        this.score += points;
+        this.showFeedback("¡SISTEMA ESTABLE! +" + points + " PTS", true);
+        this.currentStage++;
+        this.updateHUD();
+
+        if (this.currentStage >= this.stages.length) {
+            setTimeout(() => this.victory(), 1200);
+        } else {
+            setTimeout(() => this.loadStage(), 1500);
+        }
+    }
+
+    gameOver() {
+        document.getElementById('end-title').innerText = "KERNEL PANIC";
+        document.getElementById('end-msg').innerText = "El sistema colapsó debido a una mala gestión de memoria.";
+        document.getElementById('end-score').innerText = this.score;
+        this.showScreen('screen-end');
+    }
+
+    victory() {
+        document.getElementById('end-title').innerText = "¡SISTEMA OPTIMIZADO!";
+        document.getElementById('end-msg').innerText = "Completaste las 15 mecánicas arcade de Tanenbaum con éxito.";
+        document.getElementById('end-score').innerText = this.score;
+        this.showScreen('screen-end');
+    }
+
+    loadStage() {
+        this.clearIntervals();
+        const stage = this.stages[this.currentStage];
+        document.getElementById('stage-title').innerText = stage.title;
+        document.getElementById('stage-desc').innerText = stage.desc;
+        const canvas = document.getElementById('dynamic-content');
+        canvas.innerHTML = '';
+
+        switch(stage.type) {
+            case 'monoprogramming': this.stageMonoprogramming(canvas); break;
+            case 'multiprogramming': this.stageMultiprogramming(canvas); break;
+            case 'fixed_partitions': this.stageFixedPartitions(canvas); break;
+            case 'io_unlock': this.stageIOUnlock(canvas); break;
+            case 'relocation': this.stageRelocation(canvas); break;
+            case 'protection': this.stageProtection(canvas); break;
+            case 'swapping': this.stageSwapping(canvas); break;
+            case 'compaction': this.stageCompaction(canvas); break;
+            case 'bitmap': this.stageBitmap(canvas); break;
+            case 'linked_list': this.stageLinkedList(canvas); break;
+            case 'first_fit': this.stageFirstFit(canvas); break;
+            case 'next_fit': this.stageNextFit(canvas); break;
+            case 'best_fit': this.stageBestFit(canvas); break;
+            case 'worst_fit': this.stageWorstFit(canvas); break;
+            case 'quick_fit': this.stageQuickFit(canvas); break;
+        }
+    }
+
+    // 1. Monoprogramación
+    stageMonoprogramming(canvas) {
+        let progress = 0;
+        canvas.innerHTML = `
+            <div style="display:flex; flex-direction:column; align-items:center; gap:15px;">
+                <div style="width:300px; height:35px; border:2px solid #58a6ff; position:relative; background:#111;">
+                    <div id="mono-bar" style="width:0%; height:100%; background:var(--accent-green);"></div>
+                    <span style="position:absolute; top:6px; left:25%; color:white; font-size:0.9rem;">Ejecutando Proceso A...</span>
+                </div>
+                <button class="btn" id="btn-load-b">Cargar Proceso B</button>
+            </div>
+        `;
+
+        this.activeInterval = setInterval(() => {
+            progress += 2;
+            const bar = document.getElementById('mono-bar');
+            if (bar) bar.style.width = progress + '%';
+            if (progress >= 100) this.clearIntervals();
+        }, 100);
+
+        document.getElementById('btn-load-b').onclick = () => {
+            if (progress < 100) {
+                this.failStage("¡COLISIÓN! En Monoprogramación no podés cargar B sin que termine A.");
+            } else {
+                this.passStage(100);
+            }
+        };
+    }
+
+    // 2. Multiprogramación
+    stageMultiprogramming(canvas) {
+        let levels = [100, 100, 100];
+        canvas.innerHTML = `
+            <div style="display:flex; gap:20px;">
+                <div style="text-align:center;">
+                    <div style="height:120px; width:40px; background:#222; border:1px solid #fff; position:relative; margin:0 auto 10px;">
+                        <div id="slot-0" style="position:absolute; bottom:0; width:100%; height:100%; background:var(--accent-green);"></div>
+                    </div>
+                    <button class="btn s-btn" data-idx="0" style="padding:6px 12px; margin:0;">Slot 1</button>
+                </div>
+                <div style="text-align:center;">
+                    <div style="height:120px; width:40px; background:#222; border:1px solid #fff; position:relative; margin:0 auto 10px;">
+                        <div id="slot-1" style="position:absolute; bottom:0; width:100%; height:100%; background:var(--accent-green);"></div>
+                    </div>
+                    <button class="btn s-btn" data-idx="1" style="padding:6px 12px; margin:0;">Slot 2</button>
+                </div>
+                <div style="text-align:center;">
+                    <div style="height:120px; width:40px; background:#222; border:1px solid #fff; position:relative; margin:0 auto 10px;">
+                        <div id="slot-2" style="position:absolute; bottom:0; width:100%; height:100%; background:var(--accent-green);"></div>
+                    </div>
+                    <button class="btn s-btn" data-idx="2" style="padding:6px 12px; margin:0;">Slot 3</button>
+                </div>
+            </div>
+            <p id="multi-timer" style="margin-top:15px; position:absolute; bottom:15px;">Aguantá el sistema: 5s</p>
+        `;
+
+        let timeLeft = 5;
+        canvas.querySelectorAll('.s-btn').forEach(btn => {
+            btn.onclick = () => {
+                let idx = parseInt(btn.dataset.idx);
+                levels[idx] = Math.min(100, levels[idx] + 35);
+            };
+        });
+
+        this.activeInterval = setInterval(() => {
+            timeLeft -= 0.1;
+            const timerText = document.getElementById('multi-timer');
+            if (timerText) timerText.innerText = `Aguantá el sistema: ${Math.max(0, timeLeft).toFixed(1)}s`;
+
+            for (let i = 0; i < 3; i++) {
+                levels[i] -= Math.floor(Math.random() * 3) + 2;
+                const bar = document.getElementById(`slot-${i}`);
+                if (bar) {
+                    bar.style.height = Math.max(0, levels[i]) + '%';
+                    bar.style.background = levels[i] < 30 ? 'var(--accent-red)' : 'var(--accent-green)';
+                }
+
+                if (levels[i] <= 0) {
+                    this.failStage("¡SUB-UTILIZACIÓN! Un slot se quedó desatendido.");
+                    return;
+                }
+            }
+
+            if (timeLeft <= 0) this.passStage(120);
+        }, 100);
+    }
+
+    // 3. Particiones Fijas
+    stageFixedPartitions(canvas) {
+        canvas.innerHTML = `
+            <div style="position:relative; width:100%; height:200px; background:#000; border:1px solid #30363d; overflow:hidden;">
+                <div id="falling-proc" style="position:absolute; top:0; left:40%; width:60px; height:35px; background:var(--accent-yellow); color:#000; font-weight:bold; display:flex; align-items:center; justify-content:center; border-radius:4px;">12 KB</div>
+                <div style="position:absolute; bottom:0; width:100%; display:flex; justify-content:space-around;">
+                    <div class="p-box" data-size="8" style="width:70px; height:50px; border:2px dashed red; color:white; text-align:center; cursor:pointer;">8 KB</div>
+                    <div class="p-box" data-size="16" style="width:90px; height:70px; border:2px dashed green; color:white; text-align:center; cursor:pointer;">16 KB</div>
+                    <div class="p-box" data-size="64" style="width:110px; height:90px; border:2px dashed yellow; color:white; text-align:center; cursor:pointer;">64 KB</div>
+                </div>
+            </div>
+        `;
+
+        let posY = 0;
+        const proc = document.getElementById('falling-proc');
+
+        this.activeInterval = setInterval(() => {
+            posY += 1.8;
+            if (proc) proc.style.top = posY + 'px';
+            if (posY >= 130) this.failStage("El proceso no fue asignado a ninguna partición a tiempo.");
+        }, 40);
+
+        canvas.querySelectorAll('.p-box').forEach(box => {
+            box.onclick = () => {
+                const size = parseInt(box.dataset.size);
+                if (size === 16) this.passStage(110);
+                else if (size === 8) this.failStage("¡Overflow! 12KB no caben en 8KB.");
+                else this.failStage("Fragmentación interna excesiva al meter 12KB en 64KB.");
+            };
+        });
+    }
+
+    // 4. Desbloqueo de E/S
+    stageIOUnlock(canvas) {
+        canvas.innerHTML = `
+            <div id="io-area" style="position:relative; width:100%; height:200px; background:#050505; border:1px solid #30363d; overflow:hidden;"></div>
+        `;
+
+        const area = document.getElementById('io-area');
+        let count = 3;
+        let targets = [];
+
+        for (let i = 0; i < 3; i++) {
+            let el = document.createElement('div');
+            el.className = 'ram-block bad-process';
+            el.style.cssText = `position:absolute; width:50px; height:50px; left:${30 + i * 180}px; top:${20 + i * 30}px; display:flex; align-items:center; justify-content:center; font-weight:bold; cursor:pointer; border-radius:50%;`;
+            el.innerText = 'E/S';
+            
+            let dirX = (i % 2 === 0 ? 1 : -1) * 2;
+            let dirY = 1.5;
+            targets.push({ el, x: 30 + i * 180, y: 20 + i * 30, dirX, dirY });
+
+            el.onclick = () => {
+                el.style.display = 'none';
+                el.dataset.done = 'true';
+                count--;
+                if (count === 0) this.passStage(120);
+            };
+            area.appendChild(el);
+        }
+
+        this.activeInterval = setInterval(() => {
+            targets.forEach(t => {
+                if (t.el.dataset.done) return;
+                t.x += t.dirX;
+                t.y += t.dirY;
+
+                if (t.x <= 0 || t.x >= 500) t.dirX *= -1;
+                if (t.y <= 0 || t.y >= 140) t.dirY *= -1;
+
+                t.el.style.left = t.x + 'px';
+                t.el.style.top = t.y + 'px';
+            });
+        }, 30);
+    }
+
+    // 5. Reubicación Dinámica
+    stageRelocation(canvas) {
+        canvas.innerHTML = `
+            <div style="display:flex; flex-direction:column; align-items:center; width:100%;">
+                <div style="margin-bottom:12px; font-weight:bold; color:var(--accent-yellow);">
+                    Dirección Base Activa: <span id="base-val">0x1000</span> | Offset: 0x04
+                </div>
+                <div style="width:100%; height:60px; background:#111; position:relative; border:2px solid #30363d; overflow:hidden;">
+                    <div style="position:absolute; left:45%; width:25%; height:100%; background:rgba(46,160,67,0.3); border:2px dashed var(--accent-green); text-align:center; line-height:60px; font-size:0.85rem; color:#fff;">MARCO FÍSICO VÁLIDO</div>
+                    <div id="moving-base" style="position:absolute; left:0%; width:15%; height:100%; background:var(--accent-blue); text-align:center; line-height:60px; font-weight:bold; color:black; border-radius:4px;">BASE</div>
+                </div>
+                <button class="btn" id="btn-calc-reloc" style="margin-top:25px;">CALCULAR DIRECCIÓN FÍSICA</button>
+            </div>
+        `;
+
+        let posX = 0;
+        let speed = 2.2;
+        const pointer = document.getElementById('moving-base');
+        const baseDisplay = document.getElementById('base-val');
+
+        this.activeInterval = setInterval(() => {
+            posX += speed;
+            if (posX <= 0 || posX >= 85) speed *= -1;
+            if (pointer) {
+                pointer.style.left = posX + '%';
+                let calculatedBase = Math.floor(0x1000 + (posX * 32));
+                baseDisplay.innerText = "0x" + calculatedBase.toString(16).toUpperCase();
+            }
+        }, 20);
+
+        document.getElementById('btn-calc-reloc').onclick = () => {
+            if (posX >= 43 && posX <= 67) {
+                this.passStage(140);
+            } else {
+                this.failStage("¡TRAP / SEGMENTATION FAULT! La dirección física cayó fuera de los límites.");
+            }
+        };
+    }
+
+    // 6. Protección PSW (Switch de Modo)
+    stageProtection(canvas) {
+        canvas.innerHTML = `
+            <div style="display:flex; flex-direction:column; align-items:center; width:100%;">
+                <div style="display:flex; justify-content:space-between; width:100%; margin-bottom:15px; align-items:center;">
+                    <div>ESTADO PSW: <span id="psw-state" style="color:var(--accent-blue); font-weight:bold;">MODO USUARIO</span></div>
+                    <button class="btn" id="btn-toggle-psw" style="margin:0; padding:8px 16px; border-color:var(--accent-purple); color:var(--accent-purple);">CAMBIAR A KERNEL</button>
+                </div>
+                <div style="position:relative; width:100%; height:160px; background:#000; border:2px solid #30363d; overflow:hidden;">
+                    <div style="position:absolute; right:70px; top:0; bottom:0; width:6px; background:var(--accent-yellow);"></div>
+                    <span style="position:absolute; right:15px; top:65px; color:var(--accent-yellow); font-size:0.8rem; font-weight:bold;">CPU CORE</span>
+                    
+                    <div id="incoming-proc" style="position:absolute; left:0px; top:45px; width:110px; height:70px; background:var(--accent-blue); color:black; font-weight:bold; display:flex; align-items:center; justify-content:center; border-radius:6px; transition:background 0.2s;">
+                        USUARIO
+                    </div>
+                </div>
+            </div>
+        `;
+
+        let isKernelMode = false;
+        let isMalware = Math.random() > 0.4;
+        let posX = 0;
+        let speed = 3.5;
+        const proc = document.getElementById('incoming-proc');
+        const pswDisplay = document.getElementById('psw-state');
+        const toggleBtn = document.getElementById('btn-toggle-psw');
+
+        if (isMalware) {
+            proc.innerText = "MALWARE (0x00)";
+            proc.style.background = "var(--accent-red)";
+            proc.style.color = "#fff";
+        } else {
+            proc.innerText = "PROCESO USUARIO";
+            proc.style.background = "var(--accent-blue)";
+            proc.style.color = "#000";
+        }
+
+        toggleBtn.onclick = () => {
+            isKernelMode = !isKernelMode;
+            if (isKernelMode) {
+                pswDisplay.innerText = "MODO KERNEL (INTERRUPCIÓN)";
+                pswDisplay.style.color = "var(--accent-red)";
+                toggleBtn.innerText = "CAMBIAR A USUARIO";
+            } else {
+                pswDisplay.innerText = "MODO USUARIO";
+                pswDisplay.style.color = "var(--accent-blue)";
+                toggleBtn.innerText = "CAMBIAR A KERNEL";
+            }
+        };
+
+        this.activeInterval = setInterval(() => {
+            posX += speed;
+            if (proc) proc.style.left = posX + 'px';
+
+            if (posX >= 480) {
+                if (isMalware && !isKernelMode) {
+                    this.failStage("¡SISTEMA INMOLADO! El malware ingresó a la CPU en MODO USUARIO sin interrupción.");
+                } else if (!isMalware && isKernelMode) {
+                    this.failStage("¡KERNEL PANIC! Interrumpiste un proceso de usuario legítimo sin motivo.");
+                } else {
+                    this.passStage(130);
+                }
+            }
+        }, 20);
+    }
+
+    // 7. Swapping (RESTABLECIDO A VERSIÓN ORIGINAL DRAG & DROP)
+    stageSwapping(canvas) {
+        canvas.innerHTML = `
+            <div style="display:flex; justify-content:space-around; width:100%; align-items:center;">
+                <div style="border:2px solid #58a6ff; padding:15px; width:180px; text-align:center; border-radius:6px;">
+                    <h4>RAM (SATURADA)</h4>
+                    <div class="ram-block" style="margin:10px 0; padding:10px;">Proceso Activo</div>
+                    <div id="drag-idle" draggable="true" class="ram-block" style="background:gray; cursor:grab; padding:10px; font-weight:bold; color:black;">Proceso Inactivo ✋</div>
+                </div>
+                <div id="drop-zone" style="border:2px dashed var(--accent-yellow); padding:30px; width:180px; text-align:center; background:rgba(210,153,34,0.1); border-radius:6px;">
+                    <h4>DISCO (SWAP)</h4>
+                    <p style="font-size:0.8rem; margin-top:5px;">Arrastrá acá el proceso inactivo</p>
+                </div>
+            </div>
+        `;
+
+        const dragItem = document.getElementById('drag-idle');
+        const dropZone = document.getElementById('drop-zone');
+
+        dragItem.ondragstart = (e) => { e.dataTransfer.setData('text', 'swapped'); };
+        dropZone.ondragover = (e) => e.preventDefault();
+        dropZone.ondrop = (e) => {
+            e.preventDefault();
+            this.passStage(120);
+        };
+    }
+
+    // 8. Compactación Activa
+    stageCompaction(canvas) {
+        canvas.innerHTML = `
+            <div style="display:flex; flex-direction:column; align-items:center; width:100%;">
+                <p style="margin-bottom:10px; font-size:0.9rem; color:var(--accent-yellow);">¡Presioná repetidamente el botón para empujar los bloques a la izquierda!</p>
+                <div style="width:100%; height:70px; background:#111; border:2px solid #30363d; position:relative; display:flex; align-items:center; padding:5px; gap:10px; overflow:hidden;">
+                    <div id="block-1" class="ram-block" style="width:70px; height:100%; background:var(--accent-blue); display:flex; align-items:center; justify-content:center; color:#000; font-weight:bold; transition:margin-left 0.1s;">P1</div>
+                    <div id="block-gap-1" style="width:80px; height:100%; border:1px dashed gray;"></div>
+                    <div id="block-2" class="ram-block" style="width:70px; height:100%; background:var(--accent-purple); display:flex; align-items:center; justify-content:center; color:#fff; font-weight:bold;">P2</div>
+                    <div id="block-gap-2" style="width:80px; height:100%; border:1px dashed gray;"></div>
+                </div>
+                <div style="margin-top:15px; display:flex; gap:15px; align-items:center;">
+                    <button class="btn" id="btn-push" style="border-color:var(--accent-green); color:var(--accent-green);">⚡ EMPUJAR BLOQUES (0/5)</button>
+                    <span id="comp-timer" style="font-weight:bold; color:var(--accent-red);">Tiempo: 4.0s</span>
+                </div>
+            </div>
+        `;
+
+        let clicks = 0;
+        let timeLeft = 4.0;
+        const pushBtn = document.getElementById('btn-push');
+        const gap1 = document.getElementById('block-gap-1');
+        const gap2 = document.getElementById('block-gap-2');
+
+        this.activeInterval = setInterval(() => {
+            timeLeft -= 0.1;
+            const tText = document.getElementById('comp-timer');
+            if (tText) tText.innerText = `Tiempo: ${Math.max(0, timeLeft).toFixed(1)}s`;
+
+            if (timeLeft <= 0) {
+                this.failStage("¡TIEMPO AGOTADO! La memoria sigue fragmentada y no entra el nuevo proceso.");
+            }
+        }, 100);
+
+        pushBtn.onclick = () => {
+            clicks++;
+            pushBtn.innerText = `⚡ EMPUJAR BLOQUES (${clicks}/5)`;
+
+            if (clicks === 2) {
+                gap1.style.width = '20px';
+            } else if (clicks === 4) {
+                gap1.style.display = 'none';
+                gap2.style.width = '30px';
+            } else if (clicks >= 5) {
+                gap2.style.display = 'none';
+                this.passStage(150);
+            }
+        };
+    }
+
+    // 9. Mapas de Bits Dinámicos
+    stageBitmap(canvas) {
+        canvas.innerHTML = `
+            <div style="display:flex; flex-direction:column; align-items:center; width:100%;">
+                <p style="margin-bottom:12px; color:var(--accent-yellow); font-size:0.85rem;">Encontrá y seleccioná 3 ceros ('0') consecutivos. ¡Cuidado, los bits cambian!</p>
+                <div class="bitmap-grid" id="bm-grid" style="display:grid; grid-template-columns:repeat(8, 45px); gap:8px;"></div>
+            </div>
+        `;
+
+        const grid = document.getElementById('bm-grid');
+        let bits = [1, 0, 0, 0, 1, 0, 1, 1];
+        let selected = [];
+
+        const renderGrid = () => {
+            grid.innerHTML = '';
+            bits.forEach((val, idx) => {
+                const cell = document.createElement('div');
+                cell.className = 'bitmap-cell ' + (val === 1 ? 'occupied' : '');
+                if (selected.includes(idx)) cell.classList.add('active');
+                cell.innerText = val;
+
+                cell.onclick = () => {
+                    if (val === 1) return;
+                    if (!selected.includes(idx)) {
+                        selected.push(idx);
+                        cell.classList.add('active');
+                    }
+
+                    if (selected.length === 3) {
+                        selected.sort((a, b) => a - b);
+                        if (selected[1] === selected[0] + 1 && selected[2] === selected[1] + 1) {
+                            this.passStage(140);
+                        } else {
+                            this.failStage("Las celdas del mapa de bits seleccionadas no eran consecutivas.");
+                        }
+                    }
+                };
+                grid.appendChild(cell);
+            });
+        };
+
+        renderGrid();
+
+        this.activeInterval = setInterval(() => {
+            bits[0] = bits[0] === 0 ? 1 : 0;
+            bits[7] = bits[7] === 0 ? 1 : 0;
+            renderGrid();
+        }, 800);
+    }
+
+    // 10. Listas Enlazadas (Cadena de Punteros)
+    stageLinkedList(canvas) {
+        canvas.innerHTML = `
+            <div style="display:flex; flex-direction:column; align-items:center; width:100%;">
+                <p style="margin-bottom:15px; font-size:0.85rem; color:var(--accent-blue);">Conectá los punteros en orden estricto: [HEAD] ➔ [HUECO 1] ➔ [HUECO 2] ➔ [TAIL]</p>
+                <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap; justify-content:center;">
+                    <button class="btn ptr-node" data-tag="HEAD" style="margin:0;">HEAD</button>
+                    <button class="btn ptr-node" data-tag="HUECO_2" style="margin:0; border-color:var(--accent-yellow); color:var(--accent-yellow);">HUECO 2 (8KB)</button>
+                    <button class="btn ptr-node" data-tag="HUECO_1" style="margin:0; border-color:var(--accent-green); color:var(--accent-green);">HUECO 1 (4KB)</button>
+                    <button class="btn ptr-node" data-tag="TAIL" style="margin:0;">TAIL (NULL)</button>
+                </div>
+                <div id="ptr-sequence" style="margin-top:20px; font-weight:bold; color:var(--accent-purple); min-height:24px;">Ruta: </div>
+            </div>
+        `;
+
+        const expected = ["HEAD", "HUECO_1", "HUECO_2", "TAIL"];
+        let currentStep = 0;
+        const seqDisplay = document.getElementById('ptr-sequence');
+
+        canvas.querySelectorAll('.ptr-node').forEach(btn => {
+            btn.onclick = () => {
+                const tag = btn.dataset.tag;
+                if (tag === expected[currentStep]) {
+                    currentStep++;
+                    seqDisplay.innerText += (currentStep === 1 ? "" : " ➔ ") + tag;
+                    btn.style.opacity = "0.4";
+                    btn.style.pointerEvents = "none";
+
+                    if (currentStep === expected.length) {
+                        this.passStage(130);
+                    }
+                } else {
+                    this.failStage("¡CORRUPCIÓN DE PUNTEROS! Conectaste la lista enlazada fuera de secuencia.");
+                }
+            };
+        });
+    }
+
+    // 11. First Fit (Cinta Transportadora)
+    stageFirstFit(canvas) {
+        canvas.innerHTML = `
+            <div style="display:flex; flex-direction:column; align-items:center; width:100%;">
+                <div style="margin-bottom:10px; font-weight:bold; color:var(--accent-yellow);">PROCESO INGRESANTE: 10 KB</div>
+                <div style="position:relative; width:100%; height:100px; background:#111; border:2px solid #30363d; overflow:hidden; display:flex; align-items:center;">
+                    <div style="position:absolute; left:10%; width:80px; height:70px; border:2px dashed red; text-align:center; padding-top:10px; font-size:0.75rem;">HUECO 1<br>(6 KB)</div>
+                    <div style="position:absolute; left:45%; width:100px; height:70px; border:2px dashed green; text-align:center; padding-top:10px; font-size:0.75rem; color:var(--accent-green);">HUECO 2<br>(12 KB) [FIRST FIT]</div>
+                    <div style="position:absolute; left:80%; width:110px; height:70px; border:2px dashed yellow; text-align:center; padding-top:10px; font-size:0.75rem;">HUECO 3<br>(20 KB)</div>
+
+                    <div id="conveyor-proc" style="position:absolute; left:0%; width:70px; height:45px; background:var(--accent-blue); color:#000; font-weight:bold; display:flex; align-items:center; justify-content:center; border-radius:4px;">10 KB</div>
+                </div>
+                <button class="btn" id="btn-fit-drop" style="margin-top:20px;">ASIGNAR EN HUECO ACTUAL</button>
+            </div>
+        `;
+
+        let posX = 0;
+        let speed = 1.6;
+        const proc = document.getElementById('conveyor-proc');
+
+        this.activeInterval = setInterval(() => {
+            posX += speed;
+            if (proc) proc.style.left = posX + '%';
+            if (posX >= 90) this.failStage("El proceso sobrepasó toda la memoria sin ser asignado.");
+        }, 25);
+
+        document.getElementById('btn-fit-drop').onclick = () => {
+            if (posX >= 8 && posX <= 25) {
+                this.failStage("¡OVERFLOW! 10KB no caben en el Hueco 1 de 6KB.");
+            } else if (posX >= 40 && posX <= 60) {
+                this.passStage(140);
+            } else if (posX >= 75) {
+                this.failStage("Ese es el Hueco 3. Según 'First Fit' debiste haberlo ubicado en el primer hueco suficiente (Hueco 2).");
+            } else {
+                this.failStage("El proceso cayó fuera de un hueco válido.");
+            }
+        };
+    }
+
+    // 12. Next Fit
+    stageNextFit(canvas) {
+        canvas.innerHTML = `
+            <div style="display:flex; gap:15px; justify-content:center; align-items:center;">
+                <div class="ram-block" style="padding:15px; opacity:0.4;">Hueco 1 (📍 Última Asignación)</div>
+                <div class="ram-block opt-fit" data-ok="false" style="padding:15px;">Hueco 2 (2 KB)</div>
+                <div class="ram-block opt-fit" data-ok="true" style="padding:15px; border-color:var(--accent-green);">Hueco 3 (8 KB)</div>
+            </div>
+        `;
+
+        canvas.querySelectorAll('.opt-fit').forEach(opt => {
+            opt.onclick = () => {
+                if (opt.dataset.ok === "true") this.passStage(110);
+                else this.failStage("Next Fit busca a partir de la última posición y omite huecos pequeños.");
+            };
+        });
+    }
+
+    // 13. Best Fit
+    stageBestFit(canvas) {
+        canvas.innerHTML = `
+            <div style="display:flex; gap:15px; justify-content:center;">
+                <div class="ram-block opt-fit" data-ok="false" style="padding:20px;">Hueco 1: 32 KB</div>
+                <div class="ram-block opt-fit" data-ok="true" style="padding:20px;">Hueco 2: 12 KB</div>
+            </div>
+        `;
+
+        canvas.querySelectorAll('.opt-fit').forEach(opt => {
+            opt.onclick = () => {
+                if (opt.dataset.ok === "true") this.passStage(100);
+                else this.failStage("Best Fit debe seleccionar el hueco que deje la menor fragmentación.");
+            };
+        });
+    }
+
+    // 14. Worst Fit
+    stageWorstFit(canvas) {
+        canvas.innerHTML = `
+            <div style="display:flex; gap:15px; justify-content:center;">
+                <div class="ram-block opt-fit" data-ok="false" style="padding:20px;">Hueco 1: 8 KB</div>
+                <div class="ram-block opt-fit" data-ok="true" style="padding:20px;">Hueco 2: 64 KB</div>
+            </div>
+        `;
+
+        canvas.querySelectorAll('.opt-fit').forEach(opt => {
+            opt.onclick = () => {
+                if (opt.dataset.ok === "true") this.passStage(100);
+                else this.failStage("Worst Fit asigna el hueco MÁS GRANDE para dejar un sobrante útil.");
+            };
+        });
+    }
+
+    // 15. Quick Fit
+    stageQuickFit(canvas) {
+        canvas.innerHTML = `
+            <div style="text-align:center;">
+                <h3 style="color:var(--accent-yellow); margin-bottom:10px;">⚠️ ¡PROCESO DE 16KB ENTRANDO!</h3>
+                <p style="margin-bottom:15px;">Presioná la tecla <strong>3</strong> de tu teclado para mandarlo a la cola correspondiente.</p>
+                <div style="display:flex; gap:15px; justify-content:center;">
+                    <div style="border:1px solid #fff; padding:10px; border-radius:4px;">[1] Cola 4KB</div>
+                    <div style="border:1px solid #fff; padding:10px; border-radius:4px;">[2] Cola 8KB</div>
+                    <div style="border:2px solid var(--accent-green); padding:10px; color:var(--accent-green); font-weight:bold; border-radius:4px;">[3] Cola 16KB</div>
+                </div>
+            </div>
+        `;
+
+        const handleKey = (e) => {
+            if (e.key === '3') {
+                window.removeEventListener('keydown', handleKey);
+                this.passStage(150);
+            } else if (['1', '2'].includes(e.key)) {
+                window.removeEventListener('keydown', handleKey);
+                this.failStage("Proceso enviado a una cola con tamaño de bloque incorrecto.");
+            }
+        };
+
+        window.addEventListener('keydown', handleKey);
+    }
+}
+
+// Instancia global del juego
+const game = new Game();
+</script>
+</body>
+</html>
